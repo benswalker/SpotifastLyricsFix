@@ -1,0 +1,100 @@
+diff --git a/src/app.rs b/src/app.rs
+index 93dc0cd..ff7989a 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -6152,6 +6152,35 @@ impl App {
+     }
+ 
+     /// What a Windows Media Player skin sees of the player right now.
++    /// The five lyric lines a skin shows, the playing one in the middle.
++    fn skin_lyrics(&self, now: Option<(&str, u32)>) -> [String; 5] {
++        let mut shown: [String; 5] = Default::default();
++        let Some((uri, position_ms)) = now else {
++            return shown;
++        };
++        let message = match &self.lyrics {
++            _ if self.lyrics_uri.as_deref() != Some(uri) => "Loading lyrics...",
++            Loadable::Loaded(Some(lyrics)) if lyrics.instrumental => "Instrumental",
++            Loadable::Loaded(Some(lyrics)) if lyrics.synced => {
++                let active = lyrics.active_line(position_ms);
++                for (slot, line) in shown.iter_mut().enumerate() {
++                    // Before the first line, the middle row is just before it.
++                    let index = active.map_or(-1, |at| at as isize) + slot as isize - 2;
++                    if let Some(found) = usize::try_from(index).ok().and_then(|i| lyrics.lines.get(i)) {
++                        line.clone_from(&found.text);
++                    }
++                }
++                return shown;
++            }
++            Loadable::Loaded(Some(_)) => "These lyrics are not synced",
++            Loadable::Loaded(None) => "No lyrics for this song",
++            Loadable::Failed(_) => "Could not load lyrics",
++            _ => "Loading lyrics...",
++        };
++        shown[2] = message.to_owned();
++        shown
++    }
++
+     fn wmp_deck(&self) -> crate::skin::wmp::deck::Deck {
+         use crate::skin::wmp::deck::{Deck, PlayState, Song};
+         let now = self.now_playing();
+@@ -6188,6 +6217,7 @@ impl App {
+             .map(|preset| preset.name.to_owned())
+             .collect();
+         Deck {
++            lyrics: self.skin_lyrics(now.as_ref().map(|now| (now.uri.as_str(), now.position_ms))),
+             state,
+             position_s: now
+                 .as_ref()
+@@ -6256,6 +6286,14 @@ impl App {
+         let Some(wmp) = wearing else {
+             return;
+         };
++        // A skin shows lyrics with the panel closed. Ask once per song; the
++        // retry timer looks after failures.
++        let uri = self.now_playing().map(|now| now.uri);
++        if uri.is_some()
++            && (self.lyrics_uri != uri || matches!(self.lyrics, Loadable::NotLoaded))
++        {
++            self.request_lyrics();
++        }
+         let deck = self.wmp_deck();
+         if self.winamp.runtime.is_none() {
+             let context = ctx.clone();
+diff --git a/src/skin/wmp/deck.rs b/src/skin/wmp/deck.rs
+index ce7f464..e90d628 100644
+--- a/src/skin/wmp/deck.rs
++++ b/src/skin/wmp/deck.rs
+@@ -54,6 +54,8 @@ pub struct Deck {
+     pub eq_preset: Option<usize>,
+     /// The visualisation: 0 bars, 1 sound wave, 2 none.
+     pub effect: usize,
++    /// Lyric lines around the playing one: two before, it, two after.
++    pub lyrics: [String; 5],
+ }
+ 
+ impl Default for Deck {
+@@ -73,6 +75,7 @@ impl Default for Deck {
+             playing: None,
+             eq_on: false,
+             eq_bands: [0.0; 10],
++            lyrics: Default::default(),
+             eq_preamp: 0.0,
+             eq_presets: Vec::new(),
+             eq_preset: None,
+diff --git a/src/skin/wmp/host.rs b/src/skin/wmp/host.rs
+index b6b31dc..a8f388f 100644
+--- a/src/skin/wmp/host.rs
++++ b/src/skin/wmp/host.rs
+@@ -229,6 +229,11 @@ impl Bridge<'_> {
+             "currentposition" => number(deck.position_s),
+             "currentpositionstring" => text(&clock(deck.position_s)),
+             "currentitem" => Value::Host(MEDIA),
++            "lyric0" => text(&deck.lyrics[0]),
++            "lyric1" => text(&deck.lyrics[1]),
++            "lyric2" => text(&deck.lyrics[2]),
++            "lyric3" => text(&deck.lyrics[3]),
++            "lyric4" => text(&deck.lyrics[4]),
+             _ => Value::Undefined,
+         }
+     }
