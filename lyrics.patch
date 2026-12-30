@@ -1,8 +1,28 @@
 diff --git a/src/app.rs b/src/app.rs
-index 93dc0cd..ff7989a 100644
+index 93dc0cd..6ecec13 100644
 --- a/src/app.rs
 +++ b/src/app.rs
-@@ -6152,6 +6152,35 @@ impl App {
+@@ -5370,7 +5370,8 @@ impl App {
+         }
+         if matches!(self.page(), Page::Queue)
+             || self.show_queue_panel
+-            || (self.settings.winamp_window && self.settings.playlist_open)
++            || (self.settings.winamp_window
++                && (self.settings.playlist_open || self.winamp.runtime.is_some()))
+         {
+             self.refresh_queue(true);
+         }
+@@ -5662,7 +5663,8 @@ impl App {
+             {
+                 self.refresh_devices();
+             }
+-            let playlist_open = self.settings.winamp_window && self.settings.playlist_open;
++            let playlist_open = self.settings.winamp_window
++                && (self.settings.playlist_open || self.winamp.runtime.is_some());
+             if (self.show_queue_panel || matches!(self.page(), Page::Queue) || playlist_open)
+                 && !self.queue.is_loading()
+                 && self
+@@ -6152,6 +6154,35 @@ impl App {
      }
  
      /// What a Windows Media Player skin sees of the player right now.
@@ -38,7 +58,7 @@ index 93dc0cd..ff7989a 100644
      fn wmp_deck(&self) -> crate::skin::wmp::deck::Deck {
          use crate::skin::wmp::deck::{Deck, PlayState, Song};
          let now = self.now_playing();
-@@ -6188,6 +6217,7 @@ impl App {
+@@ -6188,6 +6219,7 @@ impl App {
              .map(|preset| preset.name.to_owned())
              .collect();
          Deck {
@@ -46,7 +66,7 @@ index 93dc0cd..ff7989a 100644
              state,
              position_s: now
                  .as_ref()
-@@ -6256,6 +6286,14 @@ impl App {
+@@ -6256,6 +6288,14 @@ impl App {
          let Some(wmp) = wearing else {
              return;
          };
@@ -61,6 +81,15 @@ index 93dc0cd..ff7989a 100644
          let deck = self.wmp_deck();
          if self.winamp.runtime.is_none() {
              let context = ctx.clone();
+@@ -6277,6 +6317,8 @@ impl App {
+                 });
+             let wake = ctx.clone();
+             let preferences = self.winamp.take_skin_preferences();
++            // The skin's playlist is the queue: fetch it as the skin goes on.
++            self.refresh_queue(true);
+             self.winamp.runtime = Some(crate::skin::wmp::runtime::Runtime::new(
+                 self.winamp.worn.clone().unwrap_or_default(),
+                 wmp,
 diff --git a/src/skin/wmp/deck.rs b/src/skin/wmp/deck.rs
 index ce7f464..e90d628 100644
 --- a/src/skin/wmp/deck.rs
