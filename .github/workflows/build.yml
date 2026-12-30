@@ -1,0 +1,40 @@
+name: Build Spotifast with skin lyrics
+on: workflow_dispatch
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: crmne/spotifast
+          ref: 2463f0208de7d80ff35203d95e1f795bebedb42a
+          fetch-depth: 0
+          path: app
+      - run: git apply ../lyrics.patch
+        working-directory: app
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev cmake libclang-dev ninja-build
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Windows'
+        run: vcpkg install glew:x64-windows-static
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - run: cargo build --release --locked
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spotifast-lyrics-${{ runner.os }}
+          path: |
+            app/target/release/spotifast
+            app/target/release/spotifast.exe
